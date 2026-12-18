@@ -23,34 +23,8 @@ PDF = RAIZ / "artigo" / "haug_errata.pdf"
 st.set_page_config(page_title="HaugCorr", layout="wide")
 
 # --------------------------------------------------------------- utilidades
-PADRAO = {"s": 100.0, "x": 100.0, "t": 0.5, "r": 0.08, "b": 0.04, "v": 0.3, "callputflag": "c",
-          "outputflag": "p", "rho": 0.5, "ds": 0.01, "n": 100, "s1": 100.0, "s2": 100.0,
-          "v1": 0.3, "v2": 0.3, "b1": 0.04, "b2": 0.04, "t1": 0.25, "t2": 0.5, "h": 90.0,
-          "ameeurflag": "a", "typeflag": "cdi", "sig": 0.3, "m": 3, "branches": 5, "nsimulations": 100, "f": 100.0, "q": 0.0, "k": 0.0, "delta": 0.5}
-
-
-def funcoes_corrigidas(nome: str) -> set[str]:
-    mod = haug.load(nome)
-    out = {k for k in errata.ERRATA if hasattr(mod, k)}
-    out |= {k for k in getattr(errata, "ERRATA_BOUND", {}) if hasattr(mod, k)}
-    out |= set(getattr(errata, "ERRATA_POR_PLANILHA", {}).get(nome, {}))
-    return out
-
-
-def item_errata(fn) -> str:
-    doc = inspect.getdoc(fn) or ""
-    m = re.match(r"^([EO]\d+[ab]?)\.", doc)
-    return m.group(1) if m else ""
-
-
-@st.cache_data
-def lista_funcoes(nome: str, todas: bool) -> list[str]:
-    mod = haug.load(nome)
-    nomes = [n for n, f in vars(mod).items()
-             if inspect.isfunction(f) and f.__module__ == mod.__name__ and not n.startswith("_")]
-    if not todas:
-        nomes = [n for n in nomes if f"{nome}.{n}" in EXEMPLOS]
-    return sorted(nomes, key=str.lower)
+CATALOGO = json.loads((RAIZ / "haug" / "catalogo.json").read_text())
+ROTULO = {"corrigida": "✎ corrigida", "indireta": "↳ usa função corrigida", "ok": "sem alteração"}
 
 
 def para_python(v):
@@ -77,50 +51,88 @@ def tabela(v):
 
 
 def chamar(fn, args):
+    _vba._rng.seed(12345)  # Monte Carlo: mesma sequência nas duas versões
     try:
         return fn(*args), None
     except Exception as e:  # noqa: BLE001
         return None, f"{type(e).__name__}: {e}"
 
 
+def rotulo_funcao(nome, fn):
+    i = CATALOGO[nome][fn]
+    if i["situacao"] == "corrigida":
+        return f"✎ {fn}  [{i['item']}]" if i["item"] else f"✎ {fn}"
+    if i["situacao"] == "indireta":
+        return f"↳ {fn}"
+    return fn
+
+
+def tabela_corrigidas():
+    linhas = []
+    for nome, fs in CATALOGO.items():
+        for fn, i in fs.items():
+            if i["situacao"] == "corrigida":
+                linhas.append({"Item": i["item"], "Planilha": nome, "Função": fn,
+                               "Na planilha do CD": "sim" if i["planilha_fn"] else "auxiliar",
+                               "Correção": re.sub(r"^[EO]\d+[ab]?\.\s*", "", i["resumo"])})
+    def chave(it):
+        m = re.match(r"([EO])(\d+)", it or "")
+        return (m.group(1), int(m.group(2)), it) if m else ("Z", 0, "")
+
+    linhas.sort(key=lambda d: (chave(d["Item"]), d["Planilha"]))
+    return pd.DataFrame(linhas)
+
+
 # --------------------------------------------------------------- navegação
-pagina = st.sidebar.radio("Página", ["Calculadora", "Errata", "Artigo (PDF)", "Sobre"])
+pagina = st.sidebar.radio("Página", ["Calculadora", "Funções corrigidas", "Errata", "Artigo (PDF)", "Sobre"])
+tot = {k: sum(1 for fs in CATALOGO.values() for i in fs.values() if i["situacao"] == k) for k in ROTULO}
 
 if pagina == "Calculadora":
     st.title("Fórmulas do Haug com a errata aplicada")
     st.caption("*The Complete Guide to Option Pricing Formulas*, 2ª ed. (2006). "
-               "Cada função roda na versão literal do CD e na versão corrigida.")
+               f"{sum(tot.values())} funções do CD; cada uma roda na versão literal e na corrigida. "
+               f"✎ {tot['corrigida']} corrigidas diretamente · ↳ {tot['indireta']} usam uma função corrigida.")
 
     nome = st.sidebar.selectbox("Planilha", list(haug.PLANILHAS),
                                 format_func=lambda k: f"{k} · {haug.PLANILHAS[k]}")
-    todas = st.sidebar.checkbox("Mostrar também funções auxiliares", value=False)
-    corrigidas = funcoes_corrigidas(nome)
-    so_corr = st.sidebar.checkbox("Só funções com correção", value=False)
-    nomes = lista_funcoes(nome, todas) or [
-        n for n in lista_funcoes(nome, True)
-        if all(q in PADRAO or p.default is not inspect.Parameter.empty
-               for q, p in inspect.signature(getattr(haug.load(nome), n)).parameters.items())]
-    if so_corr:
-        nomes = [n for n in nomes if n in corrigidas] or nomes
-    marcador = lambda n: f"{n}  ✎" if n in corrigidas else n
-    fn_nome = st.sidebar.selectbox("Função", nomes, format_func=marcador)
+    filtro = st.sidebar.multiselect("Situação", list(ROTULO), default=list(ROTULO),
+                                    format_func=lambda k: ROTULO[k])
+    so_planilha = st.sidebar.checkbox("Só funções usadas nas células da planilha", value=False)
+    busca = st.sidebar.text_input("Buscar função", "")
+    ordem = {"corrigida": 0, "indireta": 1, "ok": 2}
+    nomes = [fn for fn, i in CATALOGO[nome].items()
+             if i["situacao"] in filtro and (i["planilha_fn"] or not so_planilha)
+             and busca.lower() in fn.lower()]
+    nomes.sort(key=lambda fn: (ordem.get(CATALOGO[nome][fn]["situacao"], 3), fn.lower()))
+    if not nomes:
+        st.warning("Nenhuma função com esses filtros.")
+        st.stop()
+    fn_nome = st.sidebar.selectbox(f"Função ({len(nomes)})", nomes, format_func=lambda f: rotulo_funcao(nome, f))
+    info = CATALOGO[nome][fn_nome]
 
     orig = getattr(haug.load(nome), fn_nome)
     corr = getattr(haug.load(nome, corrigido=True), fn_nome)
-    if fn_nome in corrigidas:
-        item = item_errata(corr)
-        st.info(f"**{item or 'Correção'}** · " + (inspect.getdoc(corr) or "").split("\n\n")[0])
+    st.subheader(f"`{fn_nome}`")
+    if info["situacao"] == "corrigida":
+        st.error(f"✎ **Função corrigida{(' · ' + info['item']) if info['item'] else ''}.** {re.sub(r'^[EO]\d+[ab]?\.\s*', '', info['resumo'])}")
+    elif info["situacao"] == "indireta":
+        st.warning("↳ **Usa função corrigida** (" + ", ".join(f"`{v}`" for v in info.get("via", []))
+                   + "). O código desta função não mudou, mas o resultado pode mudar.")
+    else:
+        st.success("Sem alteração em relação ao CD.")
+    origem = {"planilha": "valores da própria planilha do CD", "manual": "valores de exemplo",
+              "auto": "valores de exemplo gerados automaticamente"}.get(info["fonte"], "")
+    st.caption(f"Entradas iniciais: {origem}.")
 
     sig = inspect.signature(orig)
-    ex = EXEMPLOS.get(f"{nome}.{fn_nome}", {}).get("args")
-    st.subheader(f"`{fn_nome}`")
+    ex = info["args"] or []
     with st.form("entradas"):
         cols = st.columns(4)
         args = []
         for k, (pn, p) in enumerate(sig.parameters.items()):
             if p.kind == p.VAR_POSITIONAL:
                 continue
-            ini = ex[k] if ex and k < len(ex) else PADRAO.get(pn, None)
+            ini = ex[k] if k < len(ex) else None
             col = cols[k % 4]
             if isinstance(ini, list):
                 txt = col.text_area(pn, "\n".join(";".join("" if x is None else str(x) for x in r) for r in ini),
@@ -131,49 +143,72 @@ if pagina == "Calculadora":
                 args.append(para_python(val))
             elif isinstance(ini, str):
                 args.append(col.text_input(pn, ini))
-            elif ini is None and p.default is not inspect.Parameter.empty:
-                txt = col.text_input(pn, "", help="Opcional; deixe em branco para omitir.")
-                args.append(_vba.MISSING if not txt.strip() else float(txt))
             else:
-                val = col.text_input(pn, "" if ini is None else repr(ini))
+                val = col.text_input(pn, "" if ini is None else repr(ini),
+                                     help="Opcional; deixe em branco para omitir." if ini is None else None)
                 if not val.strip():
                     args.append(_vba.MISSING)
                     continue
                 try:
-                    args.append(float(val) if "." in val or "e" in val.lower() else int(val))
+                    args.append(float(val) if any(c in val for c in ".eE") else int(val))
                 except ValueError:
                     args.append(val)
-        ok = st.form_submit_button("Calcular")
+        st.form_submit_button("Calcular")
 
-    if True:  # recalcula a cada interação
-        while args and args[-1] is _vba.MISSING:
-            args.pop()
-        r0, e0 = chamar(orig, list(args))
-        r1, e1 = chamar(corr, list(args))
-        a, b = st.columns(2)
-        for col, titulo, r, e in ((a, "Original (VBA do CD)", r0, e0), (b, "Corrigida", r1, e1)):
-            col.markdown(f"**{titulo}**")
-            if e:
-                col.error(e)
-            elif tabela(r) is not None:
-                col.dataframe(tabela(r), width="stretch")
-            else:
-                col.metric("resultado", fmt(r))
-        if not e0 and not e1 and isinstance(r0, (int, float)) and isinstance(r1, (int, float)):
-            d = r1 - r0
-            if d == 0 or (math.isfinite(d) and abs(d) < 1e-14):
-                st.success("As duas versões coincidem para estas entradas.")
-            else:
-                st.warning(f"Diferença corrigida − original = {d:.6g}")
-        exp = EXEMPLOS.get(f"{nome}.{fn_nome}", {}).get("valor")
-        if ex is not None and exp is not None:
-            st.caption(f"Valor que o Excel do CD calculou para as entradas da planilha: {fmt(exp)}")
+    while args and args[-1] is _vba.MISSING:
+        args.pop()
+    r0, e0 = chamar(orig, list(args))
+    r1, e1 = chamar(corr, list(args))
+    a, b = st.columns(2)
+    for col, titulo, r, e in ((a, "Original (VBA do CD)", r0, e0), (b, "Corrigida", r1, e1)):
+        col.markdown(f"**{titulo}**")
+        if e:
+            col.error(e)
+        elif tabela(r) is not None:
+            col.dataframe(tabela(r), width="stretch")
+        else:
+            col.metric("resultado", fmt(r))
+    if not e0 and not e1 and isinstance(r0, (int, float)) and isinstance(r1, (int, float)):
+        d = r1 - r0
+        if abs(d) <= 1e-12 * max(1.0, abs(r0)):
+            st.info("As duas versões coincidem para estas entradas.")
+        else:
+            st.warning(f"Diferença corrigida − original = {d:.6g}")
+    exp = EXEMPLOS.get(f"{nome}.{fn_nome}", {}).get("valor")
+    if info["fonte"] == "planilha" and exp is not None:
+        st.caption(f"Valor que o Excel do CD calculou para as entradas da planilha: {fmt(exp)}")
 
-    with st.expander("Código da versão corrigida"):
+    with st.expander("Código Python da versão usada à direita"):
         try:
             st.code(inspect.getsource(corr), language="python")
         except (OSError, TypeError):
             st.write("Fonte indisponível.")
+
+elif pagina == "Funções corrigidas":
+    st.title("Funções corrigidas")
+    st.caption(f"{tot['corrigida']} ocorrências de funções substituídas pela errata nas planilhas do CD "
+               f"(a mesma função auxiliar aparece em várias planilhas). Outras {tot['indireta']} funções "
+               "não mudaram de código, mas chamam uma delas.")
+    df = tabela_corrigidas()
+    itens = list(dict.fromkeys(df["Item"]))
+    sel = st.multiselect("Item da errata", itens, default=itens)
+    st.dataframe(df[df["Item"].isin(sel)], width="stretch", hide_index=True)
+    st.subheader("Erros só do livro (tabelas e texto)")
+    st.caption("Não há função a corrigir; o código do CD está certo ou a fórmula não está no CD.")
+    st.dataframe(pd.DataFrame([
+        ("E7, E7a, E7b", "Tabelas 3-1 e 3-2", "Coluna BS-93 com valores do BAW; BAW e Black-76 com pequenas diferenças"),
+        ("E8", "Tabela 4-3", "Powered options calculadas com a normal polinomial"),
+        ("E11", "Tabela 4-22", "Tipos 3 e 4 (asset-at-hit-or-nothing)"),
+        ("E12", "Tabela 5-7", "Barreira de dois ativos até 0,0054 abaixo do exato"),
+        ("E16", "Tabela 6-2", "CEV, coluna X = 110"),
+        ("E17", "p. 408", "Vetor σ_f do Miltersen-Schwartz (divisor trocado)"),
+        ("E18", "pp. 439-441", "Árvore BDT do exemplo calibrada a 17%; call 2,081 e não 2,18"),
+        ("E21", "p. 471", "Precisão de Drezner (1978) com ρ alto"),
+    ], columns=["Item", "Onde", "Erro"]), width="stretch", hide_index=True)
+    st.subheader("Funções afetadas indiretamente")
+    ind = pd.DataFrame([{"Planilha": n, "Função": f, "Chama": ", ".join(i.get("via", []))}
+                        for n, fs in CATALOGO.items() for f, i in fs.items() if i["situacao"] == "indireta"])
+    st.dataframe(ind, width="stretch", hide_index=True)
 
 elif pagina == "Errata":
     st.title("Errata")
