@@ -217,11 +217,30 @@ elif pagina == "Errata":
 elif pagina == "Artigo (PDF)":
     st.title("Artigo")
     if PDF.exists():
-        st.download_button("Baixar o PDF", PDF.read_bytes(), file_name="haug_errata.pdf", mime="application/pdf")
-        import base64
-        b64 = base64.b64encode(PDF.read_bytes()).decode()
-        st.markdown(f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="900"></iframe>',
-                    unsafe_allow_html=True)
+        c1, c2 = st.columns(2)
+        c1.download_button("Baixar o PDF", PDF.read_bytes(), file_name="haug_errata.pdf", mime="application/pdf")
+        c2.link_button("Abrir no GitHub",
+                       "https://github.com/walterCNeto/HaugCorr/blob/main/artigo/haug_errata.pdf")
+
+        @st.cache_data(show_spinner="Renderizando o artigo…")
+        def paginas_pdf(dados: bytes, escala: float = 2.0):
+            """Páginas do PDF como imagens. O Chrome bloqueia PDF em iframe com data:,
+            então o artigo é mostrado como imagem, que funciona em qualquer navegador."""
+            import io
+
+            import pypdfium2 as pdfium
+
+            doc = pdfium.PdfDocument(dados)
+            out = []
+            for i in range(len(doc)):
+                img = doc[i].render(scale=escala).to_pil()
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                out.append(buf.getvalue())
+            return out
+
+        for k, png in enumerate(paginas_pdf(PDF.read_bytes()), 1):
+            st.image(png, caption=f"Página {k}", width="stretch")
     else:
         st.warning("PDF não encontrado em artigo/haug_errata.pdf.")
 
