@@ -1,4 +1,4 @@
-# Errata — *The Complete Guide to Option Pricing Formulas* (Haug, 2ª ed., 2006) e VBA do CD
+# *The Complete Guide to Option Pricing Formulas* (Haug, 2ª ed., 2006) e VBA do CD
 
 Revisão feita ao portar o VBA das 33 planilhas do CD para Python. Cada item
 indica onde está o erro (livro, código ou ambos), o efeito numérico e o teste

@@ -88,7 +88,7 @@ pagina = st.sidebar.radio("Página", ["Calculadora", "Funções corrigidas", "Er
 tot = {k: sum(1 for fs in CATALOGO.values() for i in fs.values() if i["situacao"] == k) for k in ROTULO}
 
 if pagina == "Calculadora":
-    st.title("Fórmulas do Haug com a errata aplicada")
+    st.title("Revisão das fórmulas do Haug com auxílio de IA")
     st.caption("*The Complete Guide to Option Pricing Formulas*, 2ª ed. (2006). "
                f"{sum(tot.values())} funções do CD; cada uma roda na versão literal e na corrigida. "
                f"✎ {tot['corrigida']} corrigidas diretamente · ↳ {tot['indireta']} usam uma função corrigida.")
