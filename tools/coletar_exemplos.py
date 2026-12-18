@@ -45,5 +45,5 @@ xlcheck.Book.__init__ = init
 for p in PLANILHAS:
     xlcheck.run(p)
     print(p, sum(1 for k in saida if k.startswith(p + ".")), flush=True)
-json.dump(saida, open("haug/exemplos.json", "w"), ensure_ascii=False, indent=0)
+json.dump(saida, open("haug/exemplos.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0)
 print("total", len(saida))

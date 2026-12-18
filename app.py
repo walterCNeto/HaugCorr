@@ -17,13 +17,13 @@ import haug
 from haug import _vba, errata
 
 RAIZ = Path(__file__).parent
-EXEMPLOS = json.loads((RAIZ / "haug" / "exemplos.json").read_text())
+EXEMPLOS = json.loads((RAIZ / "haug" / "exemplos.json").read_text(encoding="utf-8"))
 PDF = RAIZ / "artigo" / "haug_errata.pdf"
 
 st.set_page_config(page_title="HaugCorr", layout="wide")
 
 # --------------------------------------------------------------- utilidades
-CATALOGO = json.loads((RAIZ / "haug" / "catalogo.json").read_text())
+CATALOGO = json.loads((RAIZ / "haug" / "catalogo.json").read_text(encoding="utf-8"))
 ROTULO = {"corrigida": "✎ corrigida", "indireta": "↳ usa função corrigida", "ok": "sem alteração"}
 
 
@@ -212,7 +212,7 @@ elif pagina == "Funções corrigidas":
 
 elif pagina == "Errata":
     st.title("Errata")
-    st.markdown((RAIZ / "ERRATA.md").read_text())
+    st.markdown((RAIZ / "ERRATA.md").read_text(encoding="utf-8"))
 
 elif pagina == "Artigo (PDF)":
     st.title("Artigo")
@@ -227,4 +227,4 @@ elif pagina == "Artigo (PDF)":
 
 else:
     st.title("Sobre")
-    st.markdown((RAIZ / "README.md").read_text())
+    st.markdown((RAIZ / "README.md").read_text(encoding="utf-8"))

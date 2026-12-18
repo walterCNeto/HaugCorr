@@ -20,7 +20,7 @@ warnings.filterwarnings("ignore")
 import haug  # noqa: E402
 from haug import _vba, errata  # noqa: E402
 
-EXEMPLOS = json.load(open("haug/exemplos.json"))
+EXEMPLOS = json.load(open("haug/exemplos.json", encoding="utf-8"))
 _P = [[100.0], [101.5], [99.8], [102.3], [101.0], [103.4], [102.8]]
 _H = [[101.0], [102.5], [101.2], [103.0], [102.4], [104.0], [103.5]]
 _L = [[99.0], [100.4], [98.9], [100.8], [100.1], [102.0], [101.9]]
@@ -254,4 +254,4 @@ for nome in haug.PLANILHAS:
         c[v["situacao"]] = c.get(v["situacao"], 0) + 1
     print(nome, len(cat[nome]), c, flush=True)
 
-json.dump(cat, open("haug/catalogo.json", "w"), ensure_ascii=False, indent=0, default=str)
+json.dump(cat, open("haug/catalogo.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0, default=str)
