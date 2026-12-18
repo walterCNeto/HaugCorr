@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+artigo/*.aux
+artigo/*.log
+artigo/*.out

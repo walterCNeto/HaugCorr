@@ -1,0 +1,282 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,longtable}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{labelsep=period,font=small,labelfont=bf}
+\renewcommand{\abstractname}{Resumo}
+\renewcommand{\refname}{Referências}
+\renewcommand{\tablename}{Tabela}
+\newcommand{\fn}[1]{\textsf{#1}}
+\setlength{\parskip}{0pt}
+\linespread{1.08}
+\sloppy
+
+\title{\textbf{Revisão das fórmulas de \emph{The Complete Guide to Option Pricing Formulas} e do código que o acompanha}\\[4pt]
+\large Errata, correções e validação independente}
+\author{Walter C. Neto\\ \small São Paulo, Brasil}
+\date{Dezembro de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+O livro de Haug (2006) reúne as fórmulas fechadas e os métodos numéricos mais usados na precificação de opções e traz um CD com 33 planilhas e o código VBA correspondente. Este trabalho porta todo esse código para Python e o valida em três camadas. A primeira reproduz os 36.572 valores com função do autor salvos pelo Excel nas planilhas, sem nenhuma divergência acima de $10^{-7}$ em termos relativos. A segunda confere as tabelas e os exemplos numéricos impressos. A terceira compara cada fórmula com uma referência construída de forma independente, por integração numérica, árvores, Monte Carlo com monitoramento contínuo exato ou calibragem própria. A revisão identifica 21 erros que alteram números, dos quais 8 estão no código, 8 no texto ou nas tabelas e 5 em ambos, além de 12 defeitos de implementação que não afetam as fórmulas do livro. Para cada item o artigo descreve o erro, quantifica o efeito e apresenta a forma correta. As versões corrigidas estão disponíveis num pacote e numa aplicação interativa que exibe, lado a lado, o resultado original e o corrigido.
+\end{abstract}
+
+\section{Introdução}
+
+\emph{The Complete Guide to Option Pricing Formulas} (Haug, 2006) é referência de uso diário em mesas de derivativos e em áreas de risco e validação de modelos. Sua utilidade prática decorre em boa parte do CD, que acompanha cada capítulo com uma planilha e o código das funções. Por isso um erro no código tende a se propagar para sistemas de produção sem que o usuário consulte a dedução no texto, e um erro numa tabela tende a ser tomado como valor de referência em testes de implementações próprias.
+
+O objetivo deste trabalho é verificar sistematicamente as fórmulas do livro e do CD, separar o que é erro do que é limitação conhecida de um método aproximado e oferecer as correções numa forma diretamente utilizável. O texto segue a numeração dos capítulos do livro. A Seção~\ref{sec:metodo} descreve o porte e os critérios de validação. As Seções~\ref{sec:cap1} a~\ref{sec:cap14} apresentam os achados, e a Seção~\ref{sec:concl} resume o trabalho.
+
+\section{Método}\label{sec:metodo}
+
+\subsection{Porte do código}
+
+Os módulos VBA foram extraídos das 33 planilhas e traduzidos para Python por um tradutor escrito para esse fim, que preserva a semântica da linguagem original. Isso inclui o limite inferior dos vetores definido por \emph{Option Base}, a comparação de texto sem distinção de caixa, o arredondamento bancário na conversão para inteiro, a associatividade à esquerda da potenciação, o valor nulo de variáveis não declaradas e de células vazias e o comportamento das funções de planilha chamadas pelo código. Quatro funções, que dependem de desvio incondicional para trás, de passagem de argumento por referência ou de sub-faixas de células, foram traduzidas manualmente. A tradução literal é mantida intacta e as correções são aplicadas sobre uma cópia, de modo que o comportamento original continua disponível para comparação.
+
+\subsection{Validação}
+
+A validação tem três camadas, aplicadas a cada capítulo.
+
+\begin{enumerate}
+\item \emph{Reprodução do Excel.} As fórmulas de cada célula das planilhas são reavaliadas por um interpretador próprio, que chama as funções traduzidas, e o resultado é comparado ao valor que o Excel gravou no arquivo. Foram conferidas 36.572 células, inclusive 314 células de fórmulas matriciais, com tolerância relativa de $10^{-7}$. Não houve divergência.
+\item \emph{Tabelas e exemplos do livro.} As tabelas e os exemplos numéricos foram extraídos do texto por reconhecimento óptico e conferidos na imagem da página sempre que houve divergência, para separar erro do livro de erro de leitura.
+\item \emph{Referência independente.} Cada fórmula foi comparada com uma referência que não usa o código do CD. As referências incluem integração numérica das esperanças neutras ao risco, a distribuição normal bivariada calculada por quadratura, árvores binomiais com suavização e extrapolação para opções americanas, Monte Carlo com máximo, mínimo e probabilidade de cruzamento exatos pela ponte browniana e calibragens próprias para os modelos de juros.
+\end{enumerate}
+
+\noindent
+Os achados são classificados em três grupos. \textbf{E} indica erro que altera números, \textbf{O} indica defeito de implementação que não altera as fórmulas do livro, e as notas registram inconsistências de texto sem efeito numérico. Ao todo foram escritos 553 testes automatizados, que cobrem as afirmações deste artigo.
+
+\section{Capítulos 1 e 2. Black--Scholes--Merton generalizado e gregas}\label{sec:cap1}
+
+\paragraph{E1. Normal inversa de Moro (código).}
+O algoritmo de Beasley--Springer--Moro usa uma aproximação racional na região central e um polinômio em $\ln(-\ln u)$ nas caudas. O código escolhe o ramo central com $|x|<0{,}92$, sendo $x=U-0{,}5$, e essa condição é sempre verdadeira. A aproximação central é usada na reta toda e o erro chega a 0,336 em $U=0{,}001$ e a 2,2 em sete desvios. O polinômio da cauda também contém um sinal de soma no lugar de um produto. Com o limiar de 0,42 do algoritmo original e o polinômio corrigido, o erro máximo é $3\times10^{-9}$ até sete desvios. Todas as funções que obtêm strike, vega ou gamma a partir do delta herdam o erro nos deltas de cauda usados no mercado de câmbio.
+
+\paragraph{E2. Sensibilidade do delta à variância (livro, eq.~2.38, e código).}
+O livro apresenta $\partial^2 c/\partial S\,\partial V=-S e^{(b-r)T} n(d_1)\, d_2/(2\sigma^2)$. A expressão correta é a vanna dividida por $2\sigma$,
+\begin{equation}
+\frac{\partial^2 c}{\partial S\,\partial V}=-\,e^{(b-r)T}\,n(d_1)\,\frac{d_2}{2\sigma^2},
+\end{equation}
+e o valor impresso fica $S$ vezes maior.
+
+\paragraph{E3. Delta a partir da probabilidade de exercício (código).}
+A função não consta do livro e reproduz a fórmula inversa. As expressões corretas são $\Delta_c=e^{(b-r)T}N\bigl(N^{-1}(\zeta)+\sigma\sqrt T\bigr)$ e $\Delta_p=-e^{(b-r)T}N\bigl(N^{-1}(\zeta)-\sigma\sqrt T\bigr)$. Para $S=100$, $X=70$, $T=0{,}75$, $r=5\%$, $b=2\%$ e $\sigma=30\%$ o código devolve 0,824, contra o delta correto de 0,920.
+
+\paragraph{E4. Sensibilidade da probabilidade de exercício ao tempo (livro, eqs.~2.62--2.63, e código).}
+A expressão $n(d_2)\bigl(b/(\sigma\sqrt T)-d_1/(2T)\bigr)$ é $+\partial\zeta/\partial T$, mas o livro a rotula como $-\partial\zeta/\partial T$, a convenção adotada para todas as demais gregas de tempo do capítulo. O sinal está trocado.
+
+\paragraph{E5 e E6. Versões divergentes entre planilhas (código).}
+Das 105 funções repetidas em mais de uma planilha, 16 têm versões diferentes. Em sete planilhas a gamma de sela usa $e^{(b-r)T}\sqrt{e/\pi}\sqrt{b/\sigma^2+1}/X$ no lugar de $\sqrt{e/\pi}\sqrt{(2b-r)/\sigma^2+1}/X$ (E5), e a call na forma de variância devolve o preço com o sinal trocado (E6).
+
+\paragraph{Verificações.}
+As 27 gregas analíticas foram comparadas com diferenças finitas do preço em sete conjuntos de parâmetros e os 32 exemplos numéricos dos dois capítulos foram reproduzidos na quarta casa.
+
+\section{Capítulo 3. Aproximações para opções americanas}
+
+\paragraph{E7. Tabela 3-2 (livro).}
+Os 36 valores da coluna atribuída a Bjerksund e Stensland (1993) coincidem, na quarta casa, com os de Barone-Adesi e Whaley (1987). O valor de Bjerksund--Stensland 1993, calculado pelo código impresso no próprio livro e conferido pelo exemplo da p.~103, é menor. Para a call com $F=100$, $T=0{,}5$ e $\sigma=25\%$, o valor correto é 6,7571 e o impresso é 6,8013. A árvore binomial de referência, 6,7753, confirma que a aproximação deve ficar abaixo do valor verdadeiro.
+
+\paragraph{E7a e E7b. Tabela 3-1 (livro).}
+Os valores de Barone-Adesi--Whaley impressos ficam até $2{,}8\times10^{-3}$ acima da solução exata do preço crítico, e uma célula de Black-76 traz 15,3080 no lugar de 15,3086.
+
+\paragraph{Verificações.}
+As aproximações de 1993 e 2002 ficam abaixo da árvore binomial em toda a grade de teste, como cotas inferiores devem ficar. A Tabela 3-3, das perpétuas, foi reproduzida integralmente.
+
+\section{Capítulo 4. Exóticas de um ativo}
+
+\paragraph{E8. Tabela 4-3 (livro).}
+As opções \emph{powered} foram calculadas com a aproximação polinomial da normal, cujo erro de até $7{,}5\times10^{-8}$ é multiplicado por $S^i$. Com $i=3$ e $\sigma=30\%$ o livro imprime 15.624,1041 e o valor com a normal de precisão dupla é 15.624,2475.
+
+\paragraph{E9. Lookback de strike flutuante (código).}
+A call paga $S_T-\min S$ e deve usar o mínimo observado, e a put paga $\max S - S_T$ e deve usar o máximo. O código faz o contrário. No exemplo da p.~143 o código dá 19,4363 e o livro, corretamente, 25,3533.
+
+\paragraph{E10. Extreme spread (código).}
+O termo do primeiro período da eq.~(4.49) é $S e^{(b-r)T}e^{-b(T-t_1)}$, e o código usa $e^{-r(T-t_1)}$. Os dois coincidem apenas com $b=r$, que é o caso da Tabela 4-11. Com $b\ne r$ o erro é de 17\% num caso típico, confirmado por Monte Carlo com extremos exatos.
+
+\paragraph{E11. Tabela 4-22, tipos 3 e 4 (livro).}
+As opções \emph{asset-at-hit-or-nothing} com $K=H=100$ valem $100/15$ vezes as \emph{cash-at-hit} com $K=15$. Os valores corretos são 64,8426 e 77,7017, e o livro imprime 68,0848 e 11,6553.
+
+\paragraph{Notas.}
+A Tabela 4-17 foi calculada com a bivariada de Drezner--Wesolowsky. Com a bivariada de Genz os valores sobem até $2\times10^{-4}$. Três fórmulas impressas no capítulo não têm função no CD. As 8 barreiras padrão, as 28 binárias com barreira, as duplas barreiras e as asiáticas foram conferidas por Monte Carlo com monitoramento contínuo exato ou nos instantes de fixação.
+
+\section{Capítulo 5. Opções sobre dois ativos}
+
+\paragraph{E12. Tabela 5-7 (livro).}
+O código da barreira de dois ativos coincide até a quinta casa com uma integral unidimensional exata, que condiciona no segundo movimento browniano e usa a probabilidade de não cruzamento da ponte. Os valores impressos ficam entre 0,0009 e 0,0054 abaixo.
+
+\paragraph{E13. Mínimo e máximo de duas médias geométricas (livro, eq.~5.32, e código).}
+Como $\hat S_i=S_i e^{(\mu_i-r)T}$ já é o forward descontado da média, os argumentos devem usar $(r+\hat\sigma_i^2/2)T$, e não $(b_i+\hat\sigma_i^2/2)T$. Com $b_1=2\%$, $b_2=4\%$ e $r=6\%$ a call sobre o mínimo vale 0,4622 e a fórmula do livro dá 0,5106.
+
+\paragraph{E14. Binária \emph{best/worst} de dois ativos (livro, eqs.~5.28--5.31 e Tabela 5-12, e código).}
+As fórmulas usam argumentos da medida do ativo, mas a opção paga dinheiro e exige a probabilidade neutra ao risco, com $b_i-\sigma_i^2/2$. A Tabela 5-12 chega a violar a desigualdade \emph{best} $\ge$ \emph{worst}. Com $z_i=[\ln(S_i/X)+(b_i-\sigma_i^2/2)T]/(\sigma_i\sqrt T)$ e $M$ a normal bivariada,
+\begin{align}
+c_{\text{best}}&=Ke^{-rT}\bigl[1-M(-z_1,-z_2;\rho)\bigr], & c_{\text{worst}}&=Ke^{-rT}M(z_1,z_2;\rho),\\
+p_{\text{best}}&=Ke^{-rT}\bigl[1-M(z_1,z_2;\rho)\bigr], & p_{\text{worst}}&=Ke^{-rT}M(-z_1,-z_2;\rho).
+\end{align}
+
+\section{Capítulos 6 a 9. Alternativas ao BSM, árvores, diferenças finitas, Monte Carlo e dividendos}
+
+\paragraph{E15. Opção de correlação de dois ativos em Monte Carlo (código).}
+A cópia analítica usada como referência na planilha de Monte Carlo soma $\rho\sigma_1\sqrt T$ onde deveria somar $\rho\sigma_2\sqrt T$. A versão da planilha de dois ativos está correta.
+
+\paragraph{E16. Tabela 6-2, modelo CEV (livro).}
+Na coluna $X=110$ o código e a solução exata de Schroder (1989), pela qui-quadrado não central, coincidem na quarta casa (0,0481, 0,8701 e 2,3222). O livro imprime 0,0028, 0,3330 e 1,3468.
+
+\paragraph{Nota. Tabela 6-6, modelo de Bates.}
+Na coluna com $\lambda=10$ e $T=0{,}5$ os valores impressos ficam abaixo do código. Um Monte Carlo com um milhão de trajetórias situa o código a 1,6 erro padrão e o livro a 4 erros padrão, o que sugere série truncada no cálculo da tabela.
+
+\paragraph{Defeitos de implementação.}
+O código do SABR divide por zero com $\beta=1$ (O9). As diferenças finitas explícitas em $\ln S$ dimensionam a malha pelo número de passos de preço e aplicam condições de contorno de call à put (O10). A árvore trinomial de barreira com a correção de Derman converge devagar e por baixo, com viés de 3\% a 12\% em 400 passos, sem causa identificada (O11).
+
+\paragraph{Verificações.}
+Merton com saltos, CEV pela aproximação de Hagan--Woodward, SABR, Hull--White, as árvores europeias e americanas, as diferenças finitas, a árvore tridimensional e o modelo de Roll--Geske--Whaley foram conferidos contra referências independentes.
+
+\section{Capítulo 10. Commodities e energia}
+
+\paragraph{E17. Vetor de volatilidade do modelo de Miltersen--Schwartz (livro, p.~408).}
+A terceira componente de $\sigma_f(t,s)$ divide $(\rho_{\varepsilon f}-\rho_{S\varepsilon}\rho_{Sf})^2$ por $\sqrt{1-\rho_{S\varepsilon}^2}$. O divisor correto é $1-\rho_{S\varepsilon}^2$, condição para que $\|\sigma_f\|=\sigma_f$. Com os parâmetros da Tabela 10-1 o efeito é desprezível. O modelo não está no CD e foi implementado por integração numérica das fórmulas gerais, que reproduz as 12 células da Tabela 10-1 e confirma as expressões fechadas de $\sigma_z^2$ e $\sigma_{xz}$ até $10^{-10}$.
+
+\paragraph{O12. Rô da \emph{energy swaption} (código).}
+O deslocamento de taxas usado no rô é inconsistente entre as duas pernas, de modo que mede apenas a sensibilidade a $r_b$. O rô da eq.~(10.16), com as duas taxas em paralelo, é 19\% maior em módulo no exemplo da p.~403.
+
+\section{Capítulo 11. Derivativos de juros}
+
+\paragraph{E18. Árvore de Black--Derman--Toy do exemplo (livro, pp.~439--441).}
+Os três primeiros níveis da árvore impressa coincidem com uma calibragem exata às taxas e volatilidades da Tabela 11-2. O quarto nível reprecifica o zero de cinco anos, mas implica volatilidade do \emph{yield} de 17,0\%, e não os 16\% da tabela. O livro informa ter usado nesse passo a aproximação de Bjerksund e Stensland (1996). Com a calibragem exata a 16\%, a call americana sobre o zero vale 2,081, e não 2,18. Calibrada a 17\%, a árvore reproduz o valor do livro.
+
+\begin{table}[h]
+\centering
+\caption{Quarto nível da árvore BDT (taxas curtas) e call americana com strike 85,50.}
+\label{tab:bdt}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{5}{c}{Taxas no quarto nível (\%)} & Call \\
+\cmidrule(lr){2-6}
+Livro & 7,12 & 9,54 & 12,79 & 17,15 & 22,99 & 2,180 \\
+Calibragem exata a 16\% & 8,32 & 10,37 & 12,93 & 16,12 & 20,10 & 2,081 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Notas de texto.}
+No exemplo de ajuste de convexidade do Eurodollar os parâmetros listam $F=96{,}50$, mas a conta usa 95,50. No exemplo do índice de Sharpe os parâmetros listam $r_p=0{,}12$, mas a conta usa 28\%.
+
+\paragraph{Verificações.}
+Os exemplos de FRA, convexidade, caplet, swaption, CMS e opções sobre bonds foram reproduzidos. As opções no modelo de Vasicek coincidem até $10^{-9}$ com a esperança exata de $e^{-\int r}$ vezes o payoff, calculada a partir da distribuição normal conjunta da taxa e de sua integral, inclusive a opção sobre bond com cupom pela decomposição de Jamshidian (1989). A árvore BDT com volatilidade constante coincide com uma calibragem própria nível a nível.
+
+\section{Capítulo 12. Volatilidade e correlação}
+
+\paragraph{E19. Volatilidade de Parkinson (livro, eq.~12.2, e código).}
+O livro estima $\sigma=\frac{1}{2n\sqrt{\ln 2}}\sum\ln(H_i/L_i)$, aplicando à média dos ranges o coeficiente que Parkinson (1980) deduz para a média dos quadrados. Como $E[\ln(H/L)]=\sqrt{8/\pi}\,\sigma$ para o movimento browniano, essa forma subestima $\sigma$ em $1-\sqrt{8/\pi}/(2\sqrt{\ln 2})\approx4{,}2\%$, mesmo com observação contínua. O estimador de Parkinson é
+\begin{equation}
+\hat\sigma^2=\frac{1}{4n\ln 2}\sum_{i=1}^{n}\ln^2\!\left(\frac{H_i}{L_i}\right).
+\end{equation}
+Com os dados da Tabela 12-1 o livro obtém 0,2004 e o estimador correto dá 0,2251. Uma simulação de 3.000 dias com 2.000 passos cada confirma o viés.
+
+\paragraph{E20. Volatilidade \emph{high-low-close} (código).}
+O exemplo do livro usa as 20 variações de fechamento e os ranges dos mesmos 20 dias e obtém 0,2038. O código inclui o range do primeiro dia, que não tem variação de fechamento, e divide por 21, obtendo 0,2009.
+
+\paragraph{Nota.}
+A listagem impressa do cone de volatilidade chama a si mesma dentro do laço, o que não termina. O CD chama a função de volatilidade de fechamento, como deveria.
+
+\section{Capítulo 13. Distribuições}
+
+\paragraph{E21. Precisão de Drezner (1978) (livro, p.~471).}
+O livro atribui seis casas decimais ao algoritmo. A afirmação vale até $|\rho|\approx0{,}8$. O erro máximo numa grade de pontos chega a $4{,}9\times10^{-5}$ com $|\rho|=0{,}9$ e a $3{,}9\times10^{-3}$ com $|\rho|=0{,}99$. Nenhuma fórmula de preço do CD usa esse algoritmo. A Tabela~\ref{tab:dist} resume a precisão das demais rotinas.
+
+\begin{table}[h]
+\centering
+\caption{Erro absoluto máximo das rotinas de distribuição contra quadratura de alta precisão.}
+\label{tab:dist}
+\small
+\begin{tabular}{lr}
+\toprule
+Rotina & Erro máximo \\
+\midrule
+Normal acumulada (Hart, precisão dupla) & $1\times10^{-16}$ \\
+Normal acumulada polinomial & $7{,}4\times10^{-8}$ \\
+Normal inversa de Moro, corrigida (E1), até 7 desvios & $3\times10^{-9}$ \\
+Bivariada de Genz & $3\times10^{-16}$ \\
+Bivariada de Drezner--Wesolowsky & $5{,}0\times10^{-7}$ \\
+Bivariada de Drezner (1978), $|\rho|\le0{,}5$ & $1\times10^{-6}$ \\
+Bivariada de Drezner (1978), $|\rho|=0{,}99$ & $3{,}9\times10^{-3}$ \\
+Trivariada de Genz & $1\times10^{-12}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Capítulo 14. Fórmulas úteis}\label{sec:cap14}
+
+O exemplo de interpolação bidimensional interpola variâncias e extrai a raiz, obtendo 6,60\%. A função do CD interpola linearmente a matriz que recebe, e a planilha lhe passa volatilidades, o que dá 6,50\%. As duas convenções são legítimas, mas o usuário que reproduzir o exemplo pelo CD precisa passar variâncias. Os demais exemplos de interpolação, conversão de taxas, \emph{bootstrap} de zeros e medidas de risco e retorno foram reproduzidos, e o \emph{spline} cúbico coincide com o \emph{spline} natural de referência até $10^{-12}$.
+
+\section{Resumo dos achados}
+
+\begin{longtable}{@{}l l p{9.6cm}@{}}
+\caption{Erros que alteram números.}\label{tab:resumo}\\
+\toprule
+Item & Onde & Descrição \\
+\midrule
+\endfirsthead
+\toprule
+Item & Onde & Descrição \\
+\midrule
+\endhead
+E1 & código & Normal inversa de Moro usa só o ramo central \\
+E2 & livro e código & Derivada do delta em relação à variância com fator $S$ a mais \\
+E3 & código & Delta a partir da probabilidade de exercício \\
+E4 & livro e código & Sinal da derivada temporal da probabilidade de exercício \\
+E5 & código & Gamma de sela, segunda versão \\
+E6 & código & Call na forma de variância com sinal trocado \\
+E7, E7a, E7b & livro & Tabelas 3-1 e 3-2 \\
+E8 & livro & Tabela 4-3 calculada com a normal polinomial \\
+E9 & código & Lookback de strike flutuante troca mínimo e máximo \\
+E10 & código & Extreme spread com $r$ no lugar de $b$ \\
+E11 & livro & Tabela 4-22, tipos 3 e 4 \\
+E12 & livro & Tabela 5-7 \\
+E13 & livro e código & Mínimo e máximo de duas médias geométricas \\
+E14 & livro e código & Binária \emph{best/worst} de dois ativos \\
+E15 & código & Opção de correlação de dois ativos na planilha de Monte Carlo \\
+E16 & livro & Tabela 6-2, coluna $X=110$ \\
+E17 & livro & Vetor $\sigma_f$ do modelo de Miltersen--Schwartz \\
+E18 & livro & Quarto nível da árvore BDT do exemplo \\
+E19 & livro e código & Estimador de Parkinson aplicado à média dos ranges \\
+E20 & código & Volatilidade \emph{high-low-close} \\
+E21 & livro & Precisão atribuída ao algoritmo de Drezner (1978) \\
+\bottomrule
+\end{longtable}
+
+\section{Conclusão}\label{sec:concl}
+
+A maior parte das fórmulas do livro e do código está correta, e as tabelas, com as exceções listadas, reproduzem os valores na quarta casa. Os erros encontrados concentram-se em três situações. Há fórmulas cujo caso testado no livro esconde o erro, porque a tabela usa justamente os parâmetros em que a expressão errada coincide com a certa, como $b=r$ em E10 e E13 ou $S=S_{\min}=S_{\max}$ em E9. Há funções duplicadas entre planilhas que evoluíram de forma independente, como em E5 e E6. E há tabelas calculadas com uma versão anterior do código ou com uma aproximação menos precisa do que a apresentada no texto, como em E7, E8 e E18.
+
+A primeira situação tem uma implicação prática para quem valida implementações próprias contra o livro. Reproduzir uma tabela não basta quando os parâmetros da tabela anulam o termo em que está o erro, e a comparação com uma referência independente, em parâmetros genéricos, é indispensável. As correções estão implementadas no pacote que acompanha este trabalho, e a aplicação interativa permite comparar, para qualquer função e quaisquer entradas, o valor do código original com o valor corrigido.
+
+\begin{thebibliography}{99}
+\small
+\bibitem{baw} Barone-Adesi, G. e Whaley, R. E. (1987). Efficient analytic approximation of American option values. \emph{Journal of Finance}, 42(2), 301--320.
+\bibitem{bdt} Black, F., Derman, E. e Toy, W. (1990). A one-factor model of interest rates and its application to Treasury bond options. \emph{Financial Analysts Journal}, 46(1), 33--39.
+\bibitem{bs93} Bjerksund, P. e Stensland, G. (1993). Closed-form approximation of American options. \emph{Scandinavian Journal of Management}, 9, 87--99.
+\bibitem{drez} Drezner, Z. (1978). Computation of the bivariate normal integral. \emph{Mathematics of Computation}, 32, 277--279.
+\bibitem{dw} Drezner, Z. e Wesolowsky, G. O. (1990). On the computation of the bivariate normal integral. \emph{Journal of Statistical Computation and Simulation}, 35, 101--107.
+\bibitem{gk} Garman, M. B. e Klass, M. J. (1980). On the estimation of security price volatilities from historical data. \emph{Journal of Business}, 53(1), 67--78.
+\bibitem{genz} Genz, A. (2004). Numerical computation of rectangular bivariate and trivariate normal and t probabilities. \emph{Statistics and Computing}, 14, 251--260.
+\bibitem{hagan} Hagan, P. S., Kumar, D., Lesniewski, A. S. e Woodward, D. E. (2002). Managing smile risk. \emph{Wilmott Magazine}, setembro, 84--108.
+\bibitem{haug} Haug, E. G. (2006). \emph{The Complete Guide to Option Pricing Formulas}. 2.\ ed. New York: McGraw-Hill.
+\bibitem{jam} Jamshidian, F. (1989). An exact bond option formula. \emph{Journal of Finance}, 44(1), 205--209.
+\bibitem{ms} Miltersen, K. R. e Schwartz, E. S. (1998). Pricing of options on commodity futures with stochastic term structures of convenience yields and interest rates. \emph{Journal of Financial and Quantitative Analysis}, 33(1), 33--59.
+\bibitem{moro} Moro, B. (1995). The full monte. \emph{Risk}, 8(2), 57--58.
+\bibitem{park} Parkinson, M. (1980). The extreme value method for estimating the variance of the rate of return. \emph{Journal of Business}, 53(1), 61--65.
+\bibitem{schroder} Schroder, M. (1989). Computing the constant elasticity of variance option pricing formula. \emph{Journal of Finance}, 44(1), 211--219.
+\bibitem{vas} Vasicek, O. (1977). An equilibrium characterization of the term structure. \emph{Journal of Financial Economics}, 5, 177--188.
+\end{thebibliography}
+
+\end{document}
